@@ -174,16 +174,35 @@ if archivo_a and archivo_b:
                     cell.fill = fill_head
                     cell.font = Font(bold=True)
 
-                colores = {
-                    "OK": PatternFill(start_color="C6EFCE", end_color="C6EFCE", fill_type="solid"),
-                    "DIFIERE DATOS": PatternFill(start_color="FFC7CE", end_color="FFC7CE", fill_type="solid"),
-                    "NO ESTA EN EXCEL 1": PatternFill(start_color="FFEB9C", end_color="FFEB9C", fill_type="solid")
-                }
-                idx_est = list(df_out.columns).index("Estado") + 1
+                fill_verde = PatternFill(start_color="C6EFCE", end_color="C6EFCE", fill_type="solid")
+                fill_rojo = PatternFill(start_color="FFC7CE", end_color="FFC7CE", fill_type="solid")
+                fill_amarillo = PatternFill(start_color="FFEB9C", end_color="FFEB9C", fill_type="solid")
+
+                cols_map = {name: idx + 1 for idx, name in enumerate(df_out.columns)}
+                num_cols = len(df_out.columns)
+
                 for row in range(2, ws.max_row + 1):
-                    c = colores[ws.cell(row=row, column=idx_est).value]
-                    for col in range(1, len(df_out.columns) + 1):
-                        ws.cell(row=row, column=col).fill = c
+                    est = ws.cell(row=row, column=cols_map["Estado"]).value
+                    det = str(ws.cell(row=row, column=cols_map["Detalle_Diferencias"]).value or "")
+
+                    if est == "NO ESTA EN EXCEL 1":
+                        for col in range(1, num_cols + 1):
+                            ws.cell(row=row, column=col).fill = fill_amarillo
+                    else:
+                        for col in range(1, num_cols + 1):
+                            ws.cell(row=row, column=col).fill = fill_verde
+                        if est == "DIFIERE DATOS":
+                            ws.cell(row=row, column=cols_map["Estado"]).fill = fill_rojo
+                            ws.cell(row=row, column=cols_map["Detalle_Diferencias"]).fill = fill_rojo
+                            if "NCM" in det:
+                                ws.cell(row=row, column=cols_map["NCM_Ex2"]).fill = fill_rojo
+                                ws.cell(row=row, column=cols_map["NCM_Ex1"]).fill = fill_rojo
+                            if "CANTIDAD" in det:
+                                ws.cell(row=row, column=cols_map["CANTIDAD_Ex2"]).fill = fill_rojo
+                                ws.cell(row=row, column=cols_map["CANTIDAD_Ex1"]).fill = fill_rojo
+                            if "UNIDAD DECLARADA" in det:
+                                ws.cell(row=row, column=cols_map["UNIDAD_Ex2"]).fill = fill_rojo
+                                ws.cell(row=row, column=cols_map["UNIDAD_Ex1"]).fill = fill_rojo
 
                 for col in ws.columns:
                     max_l = max(len(str(cell.value or "")) for cell in col)
