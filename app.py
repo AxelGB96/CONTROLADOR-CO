@@ -29,7 +29,12 @@ def norm_cant(val):
         return s.upper()
 
 def norm_txt(val):
-    return "" if pd.isna(val) else re.sub(r"\s+", " ", str(val).strip().upper())
+  if pd.isna(val):
+    return ""
+  s = str(val).strip().upper()
+  # Quita códigos numéricos iniciales como "07 - " o "02-"
+  s = re.sub(r"^\d+\s*[-–\.]?\s*", "", s)
+  return re.sub(r"\s+", " ", s).strip()
 
 def idx_col(cols, objetivo):
     lista = list(cols)
