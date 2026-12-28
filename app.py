@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(page_title="Control de Planillas", layout="wide")
-st.title("Comparador: MODELO, NCM, CANTIDAD y UNIDAD")
+st.title("Comparador: MODELO, NCM, CANTIDAD, MONTO FOB y UNIDAD")
 
 def norm_cod(val):
     return "" if pd.isna(val) else re.sub(r"[\s\-\.]", "", str(val)).upper()
@@ -14,27 +14,33 @@ def norm_cod(val):
 def norm_ncm(val):
     return "" if pd.isna(val) else re.sub(r"[^0-9A-Za-z]", "", str(val)).upper()
 
-def norm_cant(val):
+def parse_num(val):
     if pd.isna(val):
-        return ""
-    s = str(val).strip().replace(" ", "")
+        return None
+    s = re.sub(r"[^\d,\.\-]", "", str(val).strip())
+    if not s:
+        return None
     if "," in s and "." in s:
         s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
     elif "," in s:
         s = s.replace(",", ".")
     try:
-        num = float(s)
-        return str(int(num)) if num.is_integer() else str(round(num, 6))
+        return float(s)
     except ValueError:
-        return s.upper()
+        return None
+
+def norm_cant(val):
+    num = parse_num(val)
+    if num is not None:
+        return str(int(num)) if num.is_integer() else str(round(num, 6))
+    return "" if pd.isna(val) else str(val).strip().upper()
 
 def norm_txt(val):
-  if pd.isna(val):
-    return ""
-  s = str(val).strip().upper()
-  # Quita códigos numéricos iniciales como "07 - " o "02-"
-  s = re.sub(r"^\d+\s*[-–\.]?\s*", "", s)
-  return re.sub(r"\s+", " ", s).strip()
+    if pd.isna(val):
+        return ""
+    s = str(val).strip().upper()
+    s = re.sub(r"^\d+\s*[-–\.]?\s*", "", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 def idx_col(cols, objetivo):
     lista = list(cols)
@@ -63,6 +69,7 @@ if archivo_a and archivo_b:
                 mod_a = st.selectbox("MODELO (Ex 1):", df_a.columns, index=idx_col(df_a.columns, "MODELO"))
                 ncm_a = st.selectbox("NCM (Ex 1):", df_a.columns, index=idx_col(df_a.columns, "NCM"))
                 cant_a = st.selectbox("CANTIDAD (Ex 1):", df_a.columns, index=idx_col(df_a.columns, "CANTIDAD"))
+                fob_a = st.selectbox("MONTO FOB (Ex 1):", df_a.columns, index=idx_col(df_a.columns, "MONTO FOB"))
                 uni_a = st.selectbox("UNIDAD DECLARADA (Ex 1):", df_a.columns, index=idx_col(df_a.columns, "UNIDAD DECLARADA"))
             with c2:
                 st.markdown("**Excel 2 (A controlar)**")
@@ -70,6 +77,7 @@ if archivo_a and archivo_b:
                 mod_b = st.selectbox("MODELO (Ex 2):", df_b.columns, index=idx_col(df_b.columns, "MODELO"))
                 ncm_b = st.selectbox("NCM (Ex 2):", df_b.columns, index=idx_col(df_b.columns, "NCM"))
                 cant_b = st.selectbox("CANTIDAD (Ex 2):", df_b.columns, index=idx_col(df_b.columns, "CANTIDAD"))
+                fob_b = st.selectbox("MONTO FOB (Ex 2):", df_b.columns, index=idx_col(df_b.columns, "MONTO FOB"))
                 uni_b = st.selectbox("UNIDAD DECLARADA (Ex 2):", df_b.columns, index=idx_col(df_b.columns, "UNIDAD DECLARADA"))
 
         if st.button("Procesar y Comparar Planillas", type="primary"):
@@ -80,14 +88,17 @@ if archivo_a and archivo_b:
                 dfa = dfa[dfa["_mod"] != ""].copy()
                 dfa["_ncm"] = dfa[ncm_a].apply(norm_ncm)
                 dfa["_cant"] = dfa[cant_a].apply(norm_cant)
+                dfa["_fob_num"] = dfa[fob_a].apply(parse_num)
                 dfa["_uni"] = dfa[uni_a].apply(norm_txt)
 
                 dfa["_reg"] = dfa.apply(lambda r: {
                     "ubic": r["_ubic"],
                     "ncm_o": str(r[ncm_a]) if pd.notna(r[ncm_a]) else "",
                     "cant_o": str(r[cant_a]) if pd.notna(r[cant_a]) else "",
+                    "fob_o": str(r[fob_a]) if pd.notna(r[fob_a]) else "",
                     "uni_o": str(r[uni_a]) if pd.notna(r[uni_a]) else "",
-                    "ncm_n": r["_ncm"], "cant_n": r["_cant"], "uni_n": r["_uni"]
+                    "ncm_n": r["_ncm"], "cant_n": r["_cant"],
+                    "fob_num": r["_fob_num"], "uni_n": r["_uni"]
                 }, axis=1)
                 res_a = dfa.groupby("_mod", as_index=False).agg({"_reg": list})
 
@@ -98,6 +109,7 @@ if archivo_a and archivo_b:
                 dfb = dfb[dfb["_mod"] != ""].copy()
                 dfb["_ncm_b"] = dfb[ncm_b].apply(norm_ncm)
                 dfb["_cant_b"] = dfb[cant_b].apply(norm_cant)
+                dfb["_fob_num_b"] = dfb[fob_b].apply(parse_num)
                 dfb["_uni_b"] = dfb[uni_b].apply(norm_txt)
 
                 comp = pd.merge(dfb, res_a, on="_mod", how="left", indicator=True)
@@ -108,10 +120,16 @@ if archivo_a and archivo_b:
                     l = min(len(n1), len(n2))
                     return n1[:l] == n2[:l]
 
+                def fob_ok(f1, f2):
+                    if f1 is None and f2 is None: return True
+                    if f1 is None or f2 is None: return False
+                    return abs(f1 - f2) <= 0.01
+
                 filas_out = []
                 for _, f in comp.iterrows():
                     ncm2 = f[ncm_b] if pd.notna(f[ncm_b]) else ""
                     cant2 = f[cant_b] if pd.notna(f[cant_b]) else ""
+                    fob2 = f[fob_b] if pd.notna(f[fob_b]) else ""
                     uni2 = f[uni_b] if pd.notna(f[uni_b]) else ""
 
                     if f["_merge"] == "left_only":
@@ -120,14 +138,19 @@ if archivo_a and archivo_b:
                             "MODELO": f[mod_b], "Ubicacion_en_Excel_1": "NO ENCONTRADO",
                             "Estado": "NO ESTA EN EXCEL 1", "Detalle_Diferencias": "MODELO inexistente en Excel 1",
                             "NCM_Ex2": ncm2, "NCM_Ex1": "", "CANTIDAD_Ex2": cant2, "CANTIDAD_Ex1": "",
-                            "UNIDAD_Ex2": uni2, "UNIDAD_Ex1": ""
+                            "FOB_Ex2": fob2, "FOB_Ex1": "", "UNIDAD_Ex2": uni2, "UNIDAD_Ex1": ""
                         })
                         continue
 
                     regs = f["_reg"]
-                    exacto, mejor, min_err = None, regs[0], 4
+                    exacto, mejor, min_err = None, regs[0], 5
                     for r in regs:
-                        err = (0 if ncm_ok(r["ncm_n"], f["_ncm_b"]) else 1) + (0 if r["cant_n"] == f["_cant_b"] else 1) + (0 if r["uni_n"] == f["_uni_b"] else 1)
+                        err = (
+                            (0 if ncm_ok(r["ncm_n"], f["_ncm_b"]) else 1)
+                            + (0 if r["cant_n"] == f["_cant_b"] else 1)
+                            + (0 if fob_ok(r["fob_num"], f["_fob_num_b"]) else 1)
+                            + (0 if r["uni_n"] == f["_uni_b"] else 1)
+                        )
                         if err == 0:
                             exacto = r
                             break
@@ -141,12 +164,14 @@ if archivo_a and archivo_b:
                             "Estado": "OK", "Detalle_Diferencias": "Todo coincide",
                             "NCM_Ex2": ncm2, "NCM_Ex1": exacto["ncm_o"],
                             "CANTIDAD_Ex2": cant2, "CANTIDAD_Ex1": exacto["cant_o"],
+                            "FOB_Ex2": fob2, "FOB_Ex1": exacto["fob_o"],
                             "UNIDAD_Ex2": uni2, "UNIDAD_Ex1": exacto["uni_o"]
                         })
                     else:
                         difs = []
                         if not ncm_ok(mejor["ncm_n"], f["_ncm_b"]): difs.append("NCM")
                         if mejor["cant_n"] != f["_cant_b"]: difs.append("CANTIDAD")
+                        if not fob_ok(mejor["fob_num"], f["_fob_num_b"]): difs.append("MONTO FOB")
                         if mejor["uni_n"] != f["_uni_b"]: difs.append("UNIDAD DECLARADA")
                         filas_out.append({
                             "Item_Excel_2": f["Item_Excel_2"], "Fila_Excel_2": f["Fila_Excel_2"],
@@ -154,6 +179,7 @@ if archivo_a and archivo_b:
                             "Estado": "DIFIERE DATOS", "Detalle_Diferencias": "Difiere en: " + ", ".join(difs),
                             "NCM_Ex2": ncm2, "NCM_Ex1": mejor["ncm_o"],
                             "CANTIDAD_Ex2": cant2, "CANTIDAD_Ex1": mejor["cant_o"],
+                            "FOB_Ex2": fob2, "FOB_Ex1": mejor["fob_o"],
                             "UNIDAD_Ex2": uni2, "UNIDAD_Ex1": mejor["uni_o"]
                         })
 
@@ -200,6 +226,9 @@ if archivo_a and archivo_b:
                             if "CANTIDAD" in det:
                                 ws.cell(row=row, column=cols_map["CANTIDAD_Ex2"]).fill = fill_rojo
                                 ws.cell(row=row, column=cols_map["CANTIDAD_Ex1"]).fill = fill_rojo
+                            if "MONTO FOB" in det:
+                                ws.cell(row=row, column=cols_map["FOB_Ex2"]).fill = fill_rojo
+                                ws.cell(row=row, column=cols_map["FOB_Ex1"]).fill = fill_rojo
                             if "UNIDAD DECLARADA" in det:
                                 ws.cell(row=row, column=cols_map["UNIDAD_Ex2"]).fill = fill_rojo
                                 ws.cell(row=row, column=cols_map["UNIDAD_Ex1"]).fill = fill_rojo
@@ -219,11 +248,11 @@ if archivo_a and archivo_b:
                 m3.metric("OK", (df_out["Estado"] == "OK").sum())
 
                 st.download_button(
-label="📥 Descargar Control_Completo.xlsx",
-data=out_final,
-file_name="Control_Completo.xlsx",
-mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-)
+                    label="📥 Descargar Control_Completo.xlsx",
+                    data=out_final,
+                    file_name="Control_Completo.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                )
                 st.dataframe(df_out, use_container_width=True)
     except Exception as e:
         st.error(f"Ocurrió un error al procesar las planillas: {e}")
