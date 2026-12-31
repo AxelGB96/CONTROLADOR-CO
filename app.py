@@ -303,11 +303,32 @@ if archivo_a and archivo_b:
                 m2.metric("No está en Excel 1", (df_out["Estado"] == "NO ESTA EN EXCEL 1").sum())
                 m3.metric("OK", (df_out["Estado"] == "OK").sum())
 
-                st.download_button(
-                    label="📥 Descargar Control_Completo.xlsx",
-                    data=out_final,
-                    file_name="Control_Completo.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                )
+                items_txt = []
+                for ubic in df_out["Ubicacion_en_Excel_1"]:
+                    m_item = re.search(r"Ítem\s+0*(\d+)", str(ubic))
+                    if m_item:
+                        items_txt.append(m_item.group(1))
+                    else:
+                        m_alfa = re.search(r"Ítem\s+0*([A-Za-z0-9\-]+)", str(ubic))
+                        if m_alfa and m_alfa.group(1).upper() != "S/N":
+                            items_txt.append(m_alfa.group(1))
+
+                contenido_txt = ",".join(items_txt)
+
+                col_desc1, col_desc2 = st.columns(2)
+                with col_desc1:
+                    st.download_button(
+                        label="📥 Descargar Control_Completo.xlsx",
+                        data=out_final,
+                        file_name="Control_Completo.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    )
+                with col_desc2:
+                    st.download_button(
+                        label="📄 Descargar Items_Excel_1.txt",
+                        data=contenido_txt,
+                        file_name="Items_Excel_1.txt",
+                        mime="text/plain"
+                    )
     except Exception as e:
         st.error(f"Ocurrió un error al procesar los archivos: {e}")
