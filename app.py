@@ -58,7 +58,12 @@ with col2:
 
 if archivo_a and archivo_b:
     try:
-        df_a = pd.read_excel(archivo_a, dtype=str)
+        xls_a = pd.ExcelFile(archivo_a)
+        hoja_subitem = next((h for h in xls_a.sheet_names if h.strip().lower() == "subitem"), None)
+        if hoja_subitem is None:
+            st.error(f"No se encontró la pestaña 'Subitem' en el primer Excel. Pestañas disponibles: {', '.join(xls_a.sheet_names)}")
+            st.stop()
+        df_a = pd.read_excel(xls_a, sheet_name=hoja_subitem, dtype=str)
         df_b = pd.read_excel(archivo_b, dtype=str)
 
         with st.expander("Verificar columnas detectadas", expanded=False):
